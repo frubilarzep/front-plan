@@ -7,8 +7,11 @@ import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequest
 import type { AgentRun, Subtask, Task, TaskCategory } from '../types'
 import { TASK_CATEGORIES, TASK_STATUSES, TITLE_MAX_LENGTH } from '../types'
 
+/** En la "base" la tarea no guarda sus subtareas; se anidan al responder. */
+type StoredTask = Omit<Task, 'subtasks'>
+
 interface Db {
-  tasks: Task[]
+  tasks: StoredTask[]
   subtasks: Subtask[]
   agentRuns: AgentRun[]
   nextId: number
@@ -116,10 +119,19 @@ function parseBody(config: InternalAxiosRequestConfig): Record<string, unknown> 
   return typeof config.data === 'string' ? JSON.parse(config.data) : config.data
 }
 
-function findTask(id: number): Task {
+function findTask(id: number): StoredTask {
   const task = db.tasks.find((t) => t.id === id)
   if (!task) throw notFound()
   return task
+}
+
+/** Igual que el TaskSerializer del backend: incluye las subtareas ordenadas. */
+function withSubtasks(task: StoredTask): Task {
+  const subtasks = db.subtasks
+    .filter((s) => s.task === task.id)
+    .sort((a, b) => a.position - b.position || a.id - b.id)
+    .map(({ task: _task, ...rest }) => rest)
+  return { ...task, subtasks }
 }
 
 function validateTask(body: Record<string, unknown>, partial: boolean): Record<string, string[]> {
@@ -148,7 +160,7 @@ function pickTaskFields(body: Record<string, unknown>): Partial<Task> {
 }
 
 /** Simula la respuesta del agente a partir de palabras clave. */
-function fakeAgent(task: Task): { category: TaskCategory; reasoning: string; subtasks: string[] } {
+function fakeAgent(task: StoredTask): { category: TaskCategory; reasoning: string; subtasks: string[] } {
   const text = `${task.title} ${task.description}`.toLowerCase()
   const rules: [TaskCategory, string[]][] = [
     ['urgente', ['urgente', 'hoy', 'ya', 'inmediato']],
@@ -191,12 +203,12 @@ async function route(method: string, path: string, config: InternalAxiosRequestC
         .filter((t) => !params.status || t.status === params.status)
         .filter((t) => !params.category || t.category === params.category)
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
-      return [200, list]
+      return [200, list.map(withSubtasks)]
     }
     if (method === 'post') {
       const errors = validateTask(body, false)
       if (Object.keys(errors).length) throw new HttpError(400, errors)
-      const task: Task = {
+      const task: StoredTask = {
         id: nextId(),
         title: '',
         description: '',
@@ -209,18 +221,18 @@ async function route(method: string, path: string, config: InternalAxiosRequestC
         ...pickTaskFields(body),
       }
       db.tasks.push(task)
-      return [201, task]
+      return [201, withSubtasks(task)]
     }
   }
 
   if ((m = path.match(/^\/tasks\/(\d+)\/$/))) {
     const task = findTask(Number(m[1]))
-    if (method === 'get') return [200, task]
+    if (method === 'get') return [200, withSubtasks(task)]
     if (method === 'patch') {
       const errors = validateTask(body, true)
       if (Object.keys(errors).length) throw new HttpError(400, errors)
       Object.assign(task, pickTaskFields(body), { updated_at: nowIso() })
-      return [200, task]
+      return [200, withSubtasks(task)]
     }
     if (method === 'delete') {
       db.tasks = db.tasks.filter((t) => t.id !== task.id)
@@ -296,7 +308,7 @@ async function route(method: string, path: string, config: InternalAxiosRequestC
       id: nextId(), task: task.id, model: 'llama-3.3-70b-versatile', input, output,
       status: 'success', error: '', latency_ms: latency, created_at: nowIso(),
     })
-    return [200, task]
+    return [200, withSubtasks(task)]
   }
 
   if ((m = path.match(/^\/tasks\/(\d+)\/agent-runs\/$/)) && method === 'get') {
