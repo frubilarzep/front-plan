@@ -10,13 +10,24 @@ export function Loading({ label = 'Cargando…' }: { label?: string }) {
   )
 }
 
-export function ErrorMessage({ message, onRetry }: { message: string; onRetry?: () => void }) {
+interface ErrorMessageProps {
+  message: string
+  onRetry?: () => void
+  onDismiss?: () => void
+}
+
+export function ErrorMessage({ message, onRetry, onDismiss }: ErrorMessageProps) {
   return (
     <div className={styles.error} role="alert">
       <span>{message}</span>
       {onRetry && (
         <button type="button" className="btn btn-small" onClick={onRetry}>
           Reintentar
+        </button>
+      )}
+      {onDismiss && (
+        <button type="button" className="btn btn-small btn-ghost" onClick={onDismiss} aria-label="Cerrar">
+          ✕
         </button>
       )}
     </div>
