@@ -14,18 +14,16 @@ export function TaskFormPage() {
   const { task, loading, error, reload } = useTask(id)
 
   async function handleSubmit(values: TaskInput) {
-    if (isEdit) await tasksApi.update(id, values)
-    else await tasksApi.create(values)
-    // TODO: navegar al detalle (/tasks/:id) cuando exista esa página.
-    navigate('/')
+    const saved = isEdit ? await tasksApi.update(id, values) : await tasksApi.create(values)
+    navigate(`/tasks/${saved.id}`)
   }
 
-  const cancel = () => navigate('/')
+  const cancel = () => navigate(isEdit ? `/tasks/${id}` : '/')
 
   return (
     <>
       <p>
-        <Link to="/">← Volver</Link>
+        <Link to={isEdit ? `/tasks/${id}` : '/'}>← Volver</Link>
       </p>
       <h1>{isEdit ? 'Editar tarea' : 'Nueva tarea'}</h1>
 

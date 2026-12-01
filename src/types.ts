@@ -12,9 +12,14 @@ export interface Task {
   ai_reasoning: string | null
   /** null = la tarea no ha sido analizada por IA */
   analyzed_at: string | null
+  /** Subtareas anidadas que devuelve GET /tasks/:id/, ordenadas por position. */
+  subtasks: TaskSubtask[]
   created_at: string
   updated_at: string
 }
+
+/** Subtarea tal como viene anidada dentro de una tarea (sin el campo task). */
+export type TaskSubtask = Omit<Subtask, 'task'>
 
 /** Campos que el front envía al crear/editar (owner lo asigna el backend). */
 export interface TaskInput {
