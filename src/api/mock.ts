@@ -1,6 +1,6 @@
 /**
  * Backend simulado en memoria. Solo se carga con VITE_USE_MOCK=true.
- * Implementa las mismas rutas que endpoints.ts como un adapter de axios.
+ * Implementa el mismo contrato que back-plan (ver endpoints.ts) como un adapter de axios.
  * Los datos se guardan en localStorage para sobrevivir recargas.
  */
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
@@ -19,6 +19,7 @@ interface Db {
 
 const DB_KEY = 'mock-db'
 const MOCK_TOKEN = 'mock-token'
+const MOCK_MODEL = 'openai/gpt-oss-120b'
 
 function seed(): Db {
   const now = Date.now()
@@ -69,7 +70,7 @@ function seed(): Db {
       {
         id: 20,
         task: 1,
-        model: 'llama-3.3-70b-versatile',
+        model: MOCK_MODEL,
         input: { title: 'Preparar presentación trimestral', description: 'Resumen de métricas y próximos pasos para el equipo.' },
         output: {
           category: 'trabajo',
@@ -201,7 +202,6 @@ async function route(method: string, path: string, config: InternalAxiosRequestC
       const params = (config.params ?? {}) as Record<string, string>
       const list = db.tasks
         .filter((t) => !params.status || t.status === params.status)
-        .filter((t) => !params.category || t.category === params.category)
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
       return [200, list.map(withSubtasks)]
     }
@@ -242,78 +242,53 @@ async function route(method: string, path: string, config: InternalAxiosRequestC
     }
   }
 
-  if ((m = path.match(/^\/tasks\/(\d+)\/subtasks\/$/))) {
-    const task = findTask(Number(m[1]))
-    const own = db.subtasks.filter((s) => s.task === task.id)
-    if (method === 'get') return [200, own.sort((a, b) => a.position - b.position || a.id - b.id)]
-    if (method === 'post') {
-      const title = typeof body.title === 'string' ? body.title.trim() : ''
-      if (!title) throw new HttpError(400, { title: ['Este campo no puede estar en blanco.'] })
-      const subtask: Subtask = {
-        id: nextId(),
-        task: task.id,
-        title,
-        done: false,
-        position: typeof body.position === 'number' ? body.position : Math.max(-1, ...own.map((s) => s.position)) + 1,
-        suggested_by_ai: false,
-      }
-      db.subtasks.push(subtask)
-      return [201, subtask]
-    }
-  }
-
-  if ((m = path.match(/^\/subtasks\/(\d+)\/$/))) {
-    const subtask = db.subtasks.find((s) => s.id === Number(m![1]))
-    if (!subtask) throw notFound()
-    if (method === 'patch') {
-      if ('title' in body && !String(body.title ?? '').trim()) {
-        throw new HttpError(400, { title: ['Este campo no puede estar en blanco.'] })
-      }
-      for (const key of ['title', 'done', 'position'] as const) {
-        if (key in body) Object.assign(subtask, { [key]: body[key] })
-      }
-      return [200, subtask]
-    }
-    if (method === 'delete') {
-      db.subtasks = db.subtasks.filter((s) => s.id !== subtask.id)
-      return [204, null]
-    }
-  }
-
-  if ((m = path.match(/^\/tasks\/(\d+)\/analyze\/$/)) && method === 'post') {
+  if ((m = path.match(/^\/tasks\/(\d+)\/suggest-subtasks\/$/)) && method === 'post') {
     const task = findTask(Number(m[1]))
     const latency = 1500 + Math.round(Math.random() * 1500)
     await sleep(latency)
     const input = { title: task.title, description: task.description }
 
-    // Falla en ~1 de cada 5 llamadas para poder probar el manejo de errores.
+    // Falla en ~1 de cada 5 llamadas para poder probar el manejo de errores (como el 503 del back).
     if (Math.random() < 0.2) {
       db.agentRuns.push({
-        id: nextId(), task: task.id, model: 'llama-3.3-70b-versatile', input, output: null,
-        status: 'error', error: 'Timeout al contactar al proveedor del modelo.', latency_ms: latency, created_at: nowIso(),
+        id: nextId(), task: task.id, model: MOCK_MODEL, input, output: null,
+        status: 'error', error: 'Error del agente (simulado).', latency_ms: latency, created_at: nowIso(),
       })
       save()
-      throw new HttpError(502, { detail: 'El agente de IA no respondió. Intenta de nuevo.' })
+      throw new HttpError(503, { detail: 'Error del agente (simulado). Intenta de nuevo.' })
     }
 
+    // Igual que el back: actualiza la tarea y registra la llamada, pero NO guarda las subtareas.
     const output = fakeAgent(task)
     Object.assign(task, { category: output.category, ai_reasoning: output.reasoning, analyzed_at: nowIso(), updated_at: nowIso() })
-    // Reemplaza las sugerencias anteriores de la IA y agrega las nuevas al final.
-    db.subtasks = db.subtasks.filter((s) => !(s.task === task.id && s.suggested_by_ai && !s.done))
-    const start = Math.max(-1, ...db.subtasks.filter((s) => s.task === task.id).map((s) => s.position)) + 1
-    output.subtasks.forEach((title, i) => {
-      db.subtasks.push({ id: nextId(), task: task.id, title, done: false, position: start + i, suggested_by_ai: true })
-    })
     db.agentRuns.push({
-      id: nextId(), task: task.id, model: 'llama-3.3-70b-versatile', input, output,
+      id: nextId(), task: task.id, model: MOCK_MODEL, input, output,
       status: 'success', error: '', latency_ms: latency, created_at: nowIso(),
     })
-    return [200, withSubtasks(task)]
+    return [200, { suggestions: output.subtasks }]
   }
 
-  if ((m = path.match(/^\/tasks\/(\d+)\/agent-runs\/$/)) && method === 'get') {
+  if ((m = path.match(/^\/tasks\/(\d+)\/subtasks\/$/)) && method === 'post') {
     const task = findTask(Number(m[1]))
-    return [200, db.agentRuns.filter((r) => r.task === task.id).sort((a, b) => b.created_at.localeCompare(a.created_at))]
+    // Mismas validaciones que SubtaskBulkSerializer: 1 a 10 títulos de hasta 200 caracteres.
+    const titles = Array.isArray(body.titles) ? body.titles.map((t) => String(t)) : null
+    if (!titles || titles.length < 1 || titles.length > 10) {
+      throw new HttpError(400, { titles: ['Debe enviar entre 1 y 10 subtareas.'] })
+    }
+    if (titles.some((t) => t.length > 200)) {
+      throw new HttpError(400, { titles: ['Asegúrese de que este campo no tenga más de 200 caracteres.'] })
+    }
+    const suggestedByAi = body.suggested_by_ai === true
+    // Reemplaza todas las subtareas de la tarea (las vacías se descartan).
+    db.subtasks = db.subtasks.filter((s) => s.task !== task.id)
+    titles
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .forEach((title, position) => {
+        db.subtasks.push({ id: nextId(), task: task.id, title, done: false, position, suggested_by_ai: suggestedByAi })
+      })
+    task.updated_at = nowIso()
+    return [201, withSubtasks(task)]
   }
 
   throw notFound()

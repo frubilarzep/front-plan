@@ -43,12 +43,6 @@ export interface Subtask {
   suggested_by_ai: boolean
 }
 
-export interface SubtaskInput {
-  title?: string
-  done?: boolean
-  position?: number
-}
-
 export type AgentRunStatus = 'success' | 'error'
 
 export interface AgentRun {
