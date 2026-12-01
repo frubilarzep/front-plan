@@ -130,7 +130,8 @@ textarea:focus-visible {
   flex-direction: column;
   gap: 0.3rem;
 }
-.field > span {
+.field > span:first-child,
+.field > label {
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--text-h);
