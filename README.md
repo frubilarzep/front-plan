@@ -1,4 +1,4 @@
-# api-plan
+# front-plan
 
 Frontend en React + TypeScript + Vite. Consume la API de [back-plan](https://github.com/frubilarzep/back-plan).
 
