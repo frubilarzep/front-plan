@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router-dom'
 import { AiBadge, CategoryBadge, StatusBadge } from '../components/Badges'
 import { EmptyState, ErrorMessage, Loading } from '../components/StateViews'
+import { SubtaskSuggester } from '../components/SubtaskSuggester'
 import { useTask } from '../hooks/useTask'
 import styles from '../styles/TaskDetail.module.css'
 import { formatDateTime } from '../utils/format'
@@ -9,7 +10,7 @@ import { formatDateTime } from '../utils/format'
 export function TaskDetailPage() {
   const params = useParams()
   const id = Number(params.id)
-  const { task, loading, error, reload } = useTask(Number.isInteger(id) ? id : null)
+  const { task, loading, error, reload, setTask } = useTask(Number.isInteger(id) ? id : null)
 
   const back = (
     <p>
@@ -77,8 +78,9 @@ export function TaskDetailPage() {
             </span>
           )}
         </h2>
+        <SubtaskSuggester task={task} onTaskChange={(updated) => setTask(() => updated)} />
         {subtasks.length === 0 ? (
-          <EmptyState>Esta tarea no tiene subtareas.</EmptyState>
+          <EmptyState>Esta tarea no tiene subtareas. Pídele sugerencias a la IA.</EmptyState>
         ) : (
           <ol className={styles.subtasks}>
             {subtasks.map((subtask) => (
